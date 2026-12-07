@@ -136,7 +136,7 @@ npm test
 
 ## My role
 
-Designed and deployed by Sam for his company. The production system is in use in a warehouse: staff sign in, receive, pick, pack, ship, and put returns away with the access an admin gave them. This public copy keeps that workflow and replaces live records with the fictional Acme Shower Doors seed.
+Designed and deployed by Satya for his company. The production system is in use in a warehouse: staff sign in, receive, pick, pack, ship, and put returns away with the access an admin gave them. This public copy keeps that workflow and replaces live records with the fictional Acme Shower Doors seed.
 
 ## License
 
