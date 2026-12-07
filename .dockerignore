@@ -1,0 +1,11 @@
+node_modules
+dist
+data
+.git
+.env
+public/app.js
+public/app.js.map
+*.md
+.github
+test
+**/.DS_Store

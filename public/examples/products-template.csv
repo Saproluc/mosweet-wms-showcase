@@ -1,0 +1,4 @@
+sku,name,description,category,barcode,unit,reorder_point,reorder_qty
+AC-GUIDE-100,Guide block standard,Bottom guide for a sliding door,Guide blocks,,ea,12,24
+AC-ROLLER-100,"Roller, nylon 1 in","Nylon roller, top track",Rollers,,ea,12,24
+AC-PULL-6,Pull handle 6 in stainless,Back-to-back pull,Handles,,ea,4,8

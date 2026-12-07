@@ -1,0 +1,136 @@
+# Acme Shower Doors warehouse demo.
+# First start (builds on this computer):
+#   docker compose up --build
+# Stop:  docker compose stop
+# Logs:  docker compose logs -f app
+# Phone camera HTTPS (after you set LAN_HOST in .env to this computer's LAN address):
+#   docker compose --profile https up -d
+
+name: acme-shower-wms
+
+services:
+  prepare:
+    image: alpine:3.20
+    user: "0:0"
+    volumes:
+      - ./data:/data
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        mkdir -p /data/secrets /data/uploads /data/certs
+        if [ ! -s /data/secrets/db_password ]; then
+          if [ -f /data/postgres/PG_VERSION ]; then
+            echo "The database folder already exists, but data/secrets/db_password does not."
+            echo "If this is only sample data, stop the app, delete the data folder, and start again."
+            exit 1
+          fi
+          pw=$$(od -An -N 24 -tx1 /dev/urandom | tr -d ' \n')
+          printf '%s' "$$pw" > /data/secrets/db_password
+        fi
+        chown -R 1000:1000 /data/secrets /data/uploads /data/certs
+        chmod 700 /data/secrets
+        chmod 750 /data/uploads
+        chmod 755 /data/certs
+        chmod 600 /data/secrets/db_password
+        chmod 600 /data/certs/key.pem /data/certs/root.key 2>/dev/null || true
+        chmod 644 /data/certs/cert.pem /data/certs/root.crt /data/certs/root.cer /data/certs/lan-host.txt 2>/dev/null || true
+    restart: "no"
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: acme
+      POSTGRES_DB: acme
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./data/secrets:/run/secrets:ro
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acme -d acme"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  app:
+    build: .
+    image: acme-shower-wms:local
+    pull_policy: never
+    user: "1000:1000"
+    environment:
+      PORT: "3000"
+      HOME: /tmp
+      POSTGRES_HOST: db
+      POSTGRES_USER: acme
+      POSTGRES_DB: acme
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      UPLOAD_DIR: /data/uploads
+      CERT_DIR: /data/certs
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Showcase1!}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Acme Admin}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      SEED_OPS: ${SEED_OPS:-true}
+      RESET_ADMIN_PASSWORD: ${RESET_ADMIN_PASSWORD:-false}
+      BUSINESS_NAME: ${BUSINESS_NAME:-Acme Shower Doors}
+      LAN_HOST: ${LAN_HOST:-}
+      PUBLIC_HTTP_PORT: ${APP_PORT:-8080}
+      PUBLIC_HTTPS_PORT: ${HTTPS_PORT:-8443}
+    volumes:
+      - ./data/uploads:/data/uploads
+      - ./data/certs:/data/certs
+      - ./data/secrets:/run/secrets:ro
+    ports:
+      - "${APP_PORT:-8080}:3000"
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    user: "1000:1000"
+    depends_on:
+      - app
+    ports:
+      - "${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/certs:/certs:ro
+    tmpfs:
+      - /data:uid=1000,gid=1000,mode=755
+      - /config:uid=1000,gid=1000,mode=755
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        i=0
+        while [ ! -f /certs/cert.pem ]; do
+          i=$$((i+1))
+          if [ $$i -gt 60 ]; then
+            echo "Timed out waiting for the certificate."
+            exit 1
+          fi
+          sleep 1
+        done
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    restart: unless-stopped
